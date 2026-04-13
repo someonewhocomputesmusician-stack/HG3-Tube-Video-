@@ -9,6 +9,8 @@ export interface UserProfile {
   createdAt: number;
   bannerUrl?: string;
   isRemoved?: boolean;
+  notInterestedVideos?: string[]; // Array of video IDs
+  blockedArtists?: string[]; // Array of artist UIDs
 }
 
 export interface Video {
@@ -27,7 +29,22 @@ export interface Video {
   createdAt: number;
   isRemoved: boolean;
   tags: string[];
+  notInterestedBy?: string[]; // Array of user UIDs
+  privacy: 'public' | 'unlisted' | 'private';
+  distributionTargets: string[];
 }
+
+export const DISTRIBUTION_PLATFORMS = [
+  "Apple TV",
+  "YouTube",
+  "Tubi",
+  "Netflix",
+  "Hulu",
+  "Amazon Prime Video",
+  "Disney+",
+  "Cable TV (Global)",
+  "HG3 Music Partners"
+];
 
 export interface Comment {
   id: string;

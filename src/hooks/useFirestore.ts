@@ -13,9 +13,9 @@ import {
   arrayRemove,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { Video, Comment, Report } from '../types';
+import { Video, Comment, Report, UserProfile } from '../types';
 
-export function useVideos(category?: string, searchTerm?: string) {
+export function useVideos(category?: string, searchTerm?: string, authorId?: string, showPrivate?: boolean) {
   const [videos, setVideos] = useState<Video[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -27,6 +27,13 @@ export function useVideos(category?: string, searchTerm?: string) {
       orderBy('createdAt', 'desc')
     );
 
+    if (authorId) {
+      q = query(q, where('authorId', '==', authorId));
+    } else {
+      // Main feed only shows public videos
+      q = query(q, where('privacy', '==', 'public'));
+    }
+
     if (category && category !== 'All') {
       q = query(q, where('category', '==', category));
     }
@@ -34,6 +41,11 @@ export function useVideos(category?: string, searchTerm?: string) {
     const unsubscribe = onSnapshot(q, (snapshot) => {
       let docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Video));
       
+      // Client-side filtering for privacy if it's a profile view
+      if (authorId && !showPrivate) {
+        docs = docs.filter(v => v.privacy === 'public' || v.privacy === 'unlisted');
+      }
+
       if (searchTerm) {
         const term = searchTerm.toLowerCase();
         docs = docs.filter(v => 
@@ -51,9 +63,45 @@ export function useVideos(category?: string, searchTerm?: string) {
     });
 
     return () => unsubscribe();
-  }, [category, searchTerm]);
+  }, [category, searchTerm, authorId, showPrivate]);
 
   return { videos, loading };
+}
+
+export function useArtists(searchTerm?: string) {
+  const [artists, setArtists] = useState<UserProfile[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const path = 'users';
+    const q = query(
+      collection(db, path),
+      where('isRemoved', '==', false),
+      where('isArtist', '==', true)
+    );
+
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      let docs = snapshot.docs.map(doc => ({ uid: doc.id, ...doc.data() } as UserProfile));
+      
+      if (searchTerm) {
+        const term = searchTerm.toLowerCase();
+        docs = docs.filter(a => 
+          a.displayName.toLowerCase().includes(term) || 
+          (a.artistName && a.artistName.toLowerCase().includes(term))
+        );
+      }
+      
+      setArtists(docs);
+      setLoading(false);
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [searchTerm]);
+
+  return { artists, loading };
 }
 
 export function useComments(videoId: string) {
@@ -129,6 +177,32 @@ export async function incrementViews(videoId: string) {
     const videoRef = doc(db, 'videos', videoId);
     await updateDoc(videoRef, {
       views: increment(1)
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function markNotInterested(videoId: string, userId: string) {
+  const userPath = `users/${userId}`;
+  const videoPath = `videos/${videoId}`;
+  try {
+    await updateDoc(doc(db, 'users', userId), {
+      notInterestedVideos: arrayUnion(videoId)
+    });
+    await updateDoc(doc(db, 'videos', videoId), {
+      notInterestedBy: arrayUnion(userId)
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, userPath);
+  }
+}
+
+export async function blockArtist(artistId: string, userId: string) {
+  const path = `users/${userId}`;
+  try {
+    await updateDoc(doc(db, 'users', userId), {
+      blockedArtists: arrayUnion(artistId)
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);

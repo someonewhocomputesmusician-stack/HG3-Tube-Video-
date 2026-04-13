@@ -1,4 +1,4 @@
-import * as React from "react"
+import React from 'react';
 import { Link } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
 import { MoreVertical, Flag } from 'lucide-react';
@@ -80,10 +80,8 @@ export const VideoCard: React.FC<VideoCardProps> = ({ video }) => {
         </div>
 
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button className="h-8 w-8 flex items-center justify-center rounded-full hover:bg-muted opacity-0 group-hover:opacity-100 transition-opacity">
-              <MoreVertical className="w-4 h-4" />
-            </button>
+          <DropdownMenuTrigger className="h-8 w-8 flex items-center justify-center rounded-full hover:bg-muted opacity-0 group-hover:opacity-100 transition-opacity">
+            <MoreVertical className="w-4 h-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={handleReport} className="text-destructive focus:text-destructive">

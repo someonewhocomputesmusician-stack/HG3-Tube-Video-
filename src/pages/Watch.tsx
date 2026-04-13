@@ -1,6 +1,5 @@
-import * as React from "react"
+import React, { useEffect, useState, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { useEffect, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Video } from '../types';
@@ -8,11 +7,19 @@ import { useAuth } from '../contexts/AuthContext';
 import { toggleLike, incrementViews, reportContent } from '../hooks/useFirestore';
 import { Button } from '../components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar';
-import { ThumbsUp, ThumbsDown, Share2, Flag, MoreHorizontal } from 'lucide-react';
+import { ThumbsUp, ThumbsDown, Share2, Flag, Play, Pause, Volume2, VolumeX, Maximize, RotateCcw, RotateCw, Settings, MoreHorizontal } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { toast } from 'sonner';
 import { getRecommendations } from '../services/gemini';
 import { VideoCard } from '../components/video/VideoCard';
+import { 
+  DropdownMenu, 
+  DropdownMenuContent, 
+  DropdownMenuItem, 
+  DropdownMenuTrigger 
+} from '../components/ui/dropdown-menu';
+import { markNotInterested, blockArtist } from '../hooks/useFirestore';
+import { cn } from '../lib/utils';
 
 export default function Watch() {
   const { id } = useParams<{ id: string }>();
@@ -21,13 +28,28 @@ export default function Watch() {
   const [recommendations, setRecommendations] = useState<Video[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // Video Player State
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showControls, setShowControls] = useState(true);
+  const controlsTimeoutRef = useRef<any>(null);
+
   useEffect(() => {
     if (!id) return;
 
     const unsub = onSnapshot(doc(db, 'videos', id), (docSnap) => {
       if (docSnap.exists()) {
         const videoData = { id: docSnap.id, ...docSnap.data() } as Video;
-        if (videoData.isRemoved) {
+        
+        // Privacy Check
+        const isOwner = user?.uid === videoData.authorId;
+        if (videoData.isRemoved || (videoData.privacy === 'private' && !isOwner)) {
           setVideo(null);
         } else {
           setVideo(videoData);
@@ -79,17 +101,164 @@ export default function Watch() {
   const isLiked = user && video.likes.includes(user.uid);
   const isDisliked = user && video.dislikes.includes(user.uid);
 
+  // Player Controls
+  const togglePlay = () => {
+    if (videoRef.current) {
+      if (isPlaying) videoRef.current.pause();
+      else videoRef.current.play();
+      setIsPlaying(!isPlaying);
+    }
+  };
+
+  const handleTimeUpdate = () => {
+    if (videoRef.current) {
+      setCurrentTime(videoRef.current.currentTime);
+    }
+  };
+
+  const handleLoadedMetadata = () => {
+    if (videoRef.current) {
+      setDuration(videoRef.current.duration);
+    }
+  };
+
+  const handleSeek = (value: number[]) => {
+    if (videoRef.current) {
+      videoRef.current.currentTime = value[0];
+      setCurrentTime(value[0]);
+    }
+  };
+
+  const toggleMute = () => {
+    if (videoRef.current) {
+      videoRef.current.muted = !isMuted;
+      setIsMuted(!isMuted);
+    }
+  };
+
+  const handleVolumeChange = (value: number[]) => {
+    const newVolume = value[0];
+    if (videoRef.current) {
+      videoRef.current.volume = newVolume;
+      setVolume(newVolume);
+      setIsMuted(newVolume === 0);
+    }
+  };
+
+  const toggleFullscreen = () => {
+    if (!containerRef.current) return;
+    if (!document.fullscreenElement) {
+      containerRef.current.requestFullscreen();
+      setIsFullscreen(true);
+    } else {
+      document.exitFullscreen();
+      setIsFullscreen(false);
+    }
+  };
+
+  const formatTime = (time: number) => {
+    const minutes = Math.floor(time / 60);
+    const seconds = Math.floor(time % 60);
+    return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+  };
+
+  const handleMouseMove = () => {
+    setShowControls(true);
+    if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+    controlsTimeoutRef.current = setTimeout(() => {
+      if (isPlaying) setShowControls(false);
+    }, 3000);
+  };
+
+  const handleNotInterested = async (videoId: string) => {
+    if (!user) return toast.error("Sign in to personalize recommendations");
+    await markNotInterested(videoId, user.uid);
+    setRecommendations(prev => prev.filter(v => v.id !== videoId));
+    toast.success("We'll show you fewer videos like this");
+  };
+
+  const handleBlockArtist = async (artistId: string) => {
+    if (!user) return toast.error("Sign in to block artists");
+    await blockArtist(artistId, user.uid);
+    setRecommendations(prev => prev.filter(v => v.authorId !== artistId));
+    toast.success("We won't recommend this artist anymore");
+  };
+
   return (
     <div className="pt-20 pb-10 px-4 md:px-8 max-w-[1800px] mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6">
       <div className="lg:col-span-2">
-        <div className="aspect-video bg-black rounded-xl overflow-hidden shadow-2xl">
+        <div 
+          ref={containerRef}
+          className="group relative aspect-video bg-black rounded-xl overflow-hidden shadow-2xl cursor-pointer"
+          onMouseMove={handleMouseMove}
+          onMouseLeave={() => isPlaying && setShowControls(false)}
+          onClick={togglePlay}
+        >
           <video 
+            ref={videoRef}
             src={video.videoUrl} 
-            controls 
-            autoPlay
             className="w-full h-full"
             poster={video.thumbnailUrl}
+            onTimeUpdate={handleTimeUpdate}
+            onLoadedMetadata={handleLoadedMetadata}
+            onEnded={() => setIsPlaying(false)}
           />
+
+          {/* Custom Controls Overlay */}
+          <div className={cn(
+            "absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent flex flex-col justify-end p-4 transition-opacity duration-300",
+            showControls ? "opacity-100" : "opacity-0 pointer-events-none"
+          )} onClick={(e) => e.stopPropagation()}>
+            
+            {/* Seek Bar */}
+            <div className="mb-4">
+              <input
+                type="range"
+                value={currentTime}
+                max={duration}
+                step={0.1}
+                onChange={(e) => handleSeek([parseFloat(e.target.value)])}
+                className="w-full h-1 accent-primary cursor-pointer"
+              />
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-4">
+                <Button variant="ghost" size="icon" onClick={togglePlay} className="text-white hover:bg-white/20">
+                  {isPlaying ? <Pause className="w-6 h-6 fill-current" /> : <Play className="w-6 h-6 fill-current" />}
+                </Button>
+                
+                <div className="flex items-center gap-2 group/volume">
+                  <Button variant="ghost" size="icon" onClick={toggleMute} className="text-white hover:bg-white/20">
+                    {isMuted || volume === 0 ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+                  </Button>
+                  <div className="w-0 overflow-hidden group-hover/volume:w-24 transition-all duration-300">
+                    <input
+                      type="range"
+                      value={isMuted ? 0 : volume}
+                      max={1}
+                      step={0.01}
+                      onChange={(e) => handleVolumeChange([parseFloat(e.target.value)])}
+                      className="w-20 h-1 accent-white cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <div className="text-white text-sm font-medium">
+                  {formatTime(currentTime)} / {formatTime(duration)}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" size="icon" className="text-white hover:bg-white/20">
+                  <Settings className="w-5 h-5" />
+                </Button>
+                <Button variant="ghost" size="icon" onClick={toggleFullscreen} className="text-white hover:bg-white/20">
+                  <Maximize className="w-5 h-5" />
+                </Button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div className="mt-4">
@@ -150,8 +319,30 @@ export default function Watch() {
       <div className="flex flex-col gap-4">
         <h3 className="font-bold text-lg">Up Next</h3>
         <div className="flex flex-col gap-4">
-          {/* Recommendations would go here */}
-          <p className="text-muted-foreground text-sm italic">AI is analyzing your preferences for recommendations...</p>
+          {recommendations.length > 0 ? (
+            recommendations.map(v => (
+              <div key={v.id} className="relative group">
+                <VideoCard video={v} />
+                <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger className="bg-black/60 text-white p-1 rounded-full hover:bg-black/80">
+                      <MoreHorizontal className="w-4 h-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => handleNotInterested(v.id)}>
+                        Not interested
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => handleBlockArtist(v.authorId)}>
+                        Don't recommend channel
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </div>
+            ))
+          ) : (
+            <p className="text-muted-foreground text-sm italic">AI is analyzing your preferences for recommendations...</p>
+          )}
         </div>
       </div>
     </div>

@@ -1,24 +1,26 @@
-import * as React from "react"
+import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { useEffect, useState } from 'react';
-import { doc, onSnapshot, query, collection, where, orderBy } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
-import { UserProfile, Video } from '../types';
+import { UserProfile } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { VideoCard } from '../components/video/VideoCard';
-import { Edit2, Music, Video as VideoIcon, Users, Flag } from 'lucide-react';
-import { reportContent } from '../hooks/useFirestore';
+import { Edit2, Music, Video as VideoIcon, Users, Flag, Globe, Lock, EyeOff } from 'lucide-react';
+import { reportContent, useVideos } from '../hooks/useFirestore';
 import { toast } from 'sonner';
+import { cn } from '../lib/utils';
 
 export default function Profile() {
   const { id } = useParams<{ id: string }>();
   const { user, profile: myProfile } = useAuth();
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [videos, setVideos] = useState<Video[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [profileLoading, setProfileLoading] = useState(true);
+
+  const isOwnProfile = user?.uid === id;
+  const { videos, loading: videosLoading } = useVideos(undefined, undefined, id, isOwnProfile);
 
   useEffect(() => {
     if (!id) return;
@@ -32,24 +34,10 @@ export default function Profile() {
           setProfile(data);
         }
       }
-      setLoading(false);
+      setProfileLoading(false);
     });
 
-    const q = query(
-      collection(db, 'videos'),
-      where('authorId', '==', id),
-      where('isRemoved', '==', false),
-      orderBy('createdAt', 'desc')
-    );
-
-    const unsubVideos = onSnapshot(q, (snapshot) => {
-      setVideos(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Video)));
-    });
-
-    return () => {
-      unsubProfile();
-      unsubVideos();
-    };
+    return () => unsubProfile();
   }, [id]);
 
   const handleReport = async () => {
@@ -63,10 +51,8 @@ export default function Profile() {
     toast.success("Profile removed instantly.");
   };
 
-  if (loading) return <div className="pt-20 text-center">Loading profile...</div>;
+  if (profileLoading) return <div className="pt-20 text-center">Loading profile...</div>;
   if (!profile) return <div className="pt-20 text-center text-2xl font-bold">Profile not found or removed</div>;
-
-  const isOwnProfile = user?.uid === id;
 
   return (
     <div className="pt-16 min-h-screen bg-background">
@@ -136,10 +122,25 @@ export default function Profile() {
           <TabsContent value="videos" className="pt-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 gap-y-8">
               {videos.map(video => (
-                <VideoCard key={video.id} video={video} />
+                <div key={video.id} className="relative group">
+                  <VideoCard video={video} />
+                  {isOwnProfile && (
+                    <div className="absolute top-2 left-2 flex gap-1">
+                      <div className={cn(
+                        "p-1.5 rounded-full backdrop-blur-md text-white shadow-lg",
+                        video.privacy === 'public' ? "bg-green-500/80" : 
+                        video.privacy === 'unlisted' ? "bg-blue-500/80" : "bg-red-500/80"
+                      )}>
+                        {video.privacy === 'public' && <Globe className="w-3.5 h-3.5" />}
+                        {video.privacy === 'unlisted' && <EyeOff className="w-3.5 h-3.5" />}
+                        {video.privacy === 'private' && <Lock className="w-3.5 h-3.5" />}
+                      </div>
+                    </div>
+                  )}
+                </div>
               ))}
             </div>
-            {videos.length === 0 && (
+            {videos.length === 0 && !videosLoading && (
               <div className="text-center py-20 text-muted-foreground">
                 No videos uploaded yet.
               </div>

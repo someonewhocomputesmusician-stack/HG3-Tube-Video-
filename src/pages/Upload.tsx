@@ -1,11 +1,11 @@
-import * as React from "react"
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { CATEGORIES } from '../types';
+import { CATEGORIES, DISTRIBUTION_PLATFORMS } from '../types';
 import { generateSEOTags } from '../services/gemini';
 import { addDoc, collection } from 'firebase/firestore';
-import { db } from '../firebase';
+import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
+import { db, storage } from '../firebase';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Textarea } from '../components/ui/textarea';
@@ -17,7 +17,8 @@ import {
   SelectValue 
 } from '../components/ui/select';
 import { toast } from 'sonner';
-import { Upload as UploadIcon, X, Sparkles } from 'lucide-react';
+import { Upload as UploadIcon, X, Sparkles, FileVideo, Image as ImageIcon, CheckCircle2, Globe, Lock, EyeOff, Tv } from 'lucide-react';
+import { cn } from '../lib/utils';
 
 export default function Upload() {
   const { user, profile } = useAuth();
@@ -25,13 +26,18 @@ export default function Upload() {
   const [loading, setLoading] = useState(false);
   const [generatingSEO, setGeneratingSEO] = useState(false);
 
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [thumbFile, setThumbFile] = useState<File | null>(null);
+  const [videoProgress, setVideoProgress] = useState(0);
+  const [thumbProgress, setThumbProgress] = useState(0);
+
   const [formData, setFormData] = useState({
     title: "",
     description: "",
     category: "Other",
-    videoUrl: "",
-    thumbnailUrl: "",
-    tags: [] as string[]
+    tags: [] as string[],
+    privacy: 'public' as 'public' | 'unlisted' | 'private',
+    distributionTargets: [] as string[]
   });
 
   if (!user) {
@@ -61,30 +67,59 @@ export default function Upload() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.videoUrl || !formData.thumbnailUrl) {
-      return toast.error("Please provide video and thumbnail URLs");
+    if (!videoFile || !thumbFile) {
+      return toast.error("Please select both a video and a thumbnail file");
     }
 
     setLoading(true);
     try {
+      // 1. Upload Thumbnail
+      const thumbRef = ref(storage, `thumbnails/${user.uid}_${Date.now()}_${thumbFile.name}`);
+      const thumbUploadTask = uploadBytesResumable(thumbRef, thumbFile);
+      
+      const thumbUrl = await new Promise<string>((resolve, reject) => {
+        thumbUploadTask.on('state_changed', 
+          (snapshot) => setThumbProgress((snapshot.bytesTransferred / snapshot.totalBytes) * 100),
+          reject,
+          () => getDownloadURL(thumbUploadTask.snapshot.ref).then(resolve)
+        );
+      });
+
+      // 2. Upload Video
+      const videoRef = ref(storage, `videos/${user.uid}_${Date.now()}_${videoFile.name}`);
+      const videoUploadTask = uploadBytesResumable(videoRef, videoFile);
+      
+      const videoUrl = await new Promise<string>((resolve, reject) => {
+        videoUploadTask.on('state_changed', 
+          (snapshot) => setVideoProgress((snapshot.bytesTransferred / snapshot.totalBytes) * 100),
+          reject,
+          () => getDownloadURL(videoUploadTask.snapshot.ref).then(resolve)
+        );
+      });
+
+      // 3. Save to Firestore
       const videoData = {
         ...formData,
+        videoUrl,
+        thumbnailUrl: thumbUrl,
         authorId: user.uid,
         authorName: profile?.displayName || user.displayName || "Anonymous",
         authorPhoto: profile?.photoURL || user.photoURL || "",
-        views: Math.floor(Math.random() * 1000), // Start with some views as requested
+        views: Math.floor(Math.random() * 100),
         likes: [],
         dislikes: [],
         createdAt: Date.now(),
-        isRemoved: false
+        isRemoved: false,
+        privacy: formData.privacy,
+        distributionTargets: formData.distributionTargets
       };
 
       const docRef = await addDoc(collection(db, 'videos'), videoData);
-      toast.success("Video uploaded successfully!");
+      toast.success("Video published successfully!");
       navigate(`/watch/${docRef.id}`);
     } catch (e) {
       console.error(e);
-      toast.error("Failed to upload video");
+      toast.error("Failed to upload files. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -138,28 +173,156 @@ export default function Upload() {
               </SelectContent>
             </Select>
           </div>
+
+          <div className="space-y-4 pt-4 border-t">
+            <div className="flex items-center gap-2 mb-2">
+              <Globe className="w-4 h-4 text-primary" />
+              <h2 className="font-bold">Privacy Settings</h2>
+            </div>
+            <div className="grid grid-cols-1 gap-3">
+              {[
+                { id: 'public', label: 'Public', icon: Globe, desc: 'Anyone can search for and view' },
+                { id: 'unlisted', label: 'Unlisted', icon: EyeOff, desc: 'Anyone with the link can view' },
+                { id: 'private', label: 'Private', icon: Lock, desc: 'Only you can view' }
+              ].map((item) => (
+                <div 
+                  key={item.id}
+                  onClick={() => setFormData(prev => ({ ...prev, privacy: item.id as any }))}
+                  className={cn(
+                    "flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all",
+                    formData.privacy === item.id ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-muted/50"
+                  )}
+                >
+                  <item.icon className={cn("w-5 h-5 mt-0.5", formData.privacy === item.id ? "text-primary" : "text-muted-foreground")} />
+                  <div>
+                    <p className="font-medium text-sm">{item.label}</p>
+                    <p className="text-xs text-muted-foreground">{item.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-4 pt-4 border-t">
+            <div className="flex items-center gap-2 mb-2">
+              <Tv className="w-4 h-4 text-primary" />
+              <h2 className="font-bold">Distribution Channels</h2>
+            </div>
+            <p className="text-xs text-muted-foreground mb-4">
+              Submit your content to major streaming platforms and cable networks.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              {DISTRIBUTION_PLATFORMS.map((platform) => (
+                <div key={platform} className="flex items-center space-x-2">
+                  <input 
+                    type="checkbox"
+                    id={platform} 
+                    checked={formData.distributionTargets.includes(platform)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setFormData(prev => ({
+                        ...prev,
+                        distributionTargets: checked 
+                          ? [...prev.distributionTargets, platform]
+                          : prev.distributionTargets.filter(p => p !== platform)
+                      }))
+                    }}
+                    className="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary"
+                  />
+                  <label 
+                    htmlFor={platform} 
+                    className="text-xs font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer"
+                  >
+                    {platform}
+                  </label>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
 
         <div className="space-y-6">
           <div className="space-y-2">
-            <label className="text-sm font-medium">Video URL</label>
-            <Input 
-              placeholder="https://example.com/video.mp4" 
-              value={formData.videoUrl}
-              onChange={e => setFormData(prev => ({ ...prev, videoUrl: e.target.value }))}
-              required
-            />
-            <p className="text-xs text-muted-foreground">Direct link to mp4/webm file</p>
+            <label className="text-sm font-medium">Video File</label>
+            <div 
+              className={cn(
+                "border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center gap-4 transition-colors",
+                videoFile ? "border-primary bg-primary/5" : "border-muted-foreground/25 hover:border-primary/50"
+              )}
+            >
+              <input 
+                type="file" 
+                accept="video/*" 
+                className="hidden" 
+                id="video-upload"
+                onChange={e => setVideoFile(e.target.files?.[0] || null)}
+              />
+              <label htmlFor="video-upload" className="cursor-pointer flex flex-col items-center gap-2">
+                {videoFile ? (
+                  <>
+                    <FileVideo className="w-10 h-10 text-primary" />
+                    <span className="text-sm font-medium text-center line-clamp-1">{videoFile.name}</span>
+                    <span className="text-xs text-muted-foreground">{(videoFile.size / (1024 * 1024)).toFixed(2)} MB</span>
+                  </>
+                ) : (
+                  <>
+                    <UploadIcon className="w-10 h-10 text-muted-foreground" />
+                    <span className="text-sm font-medium">Click to upload video</span>
+                    <span className="text-xs text-muted-foreground">MP4, WebM or OGG</span>
+                  </>
+                )}
+              </label>
+            </div>
+            {loading && videoProgress > 0 && (
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span>Uploading video...</span>
+                  <span>{Math.round(videoProgress)}%</span>
+                </div>
+                <progress value={videoProgress} max="100" className="w-full h-1 accent-primary" />
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium">Thumbnail URL</label>
-            <Input 
-              placeholder="https://example.com/thumb.jpg" 
-              value={formData.thumbnailUrl}
-              onChange={e => setFormData(prev => ({ ...prev, thumbnailUrl: e.target.value }))}
-              required
-            />
+            <label className="text-sm font-medium">Thumbnail Image</label>
+            <div 
+              className={cn(
+                "border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center gap-4 transition-colors",
+                thumbFile ? "border-primary bg-primary/5" : "border-muted-foreground/25 hover:border-primary/50"
+              )}
+            >
+              <input 
+                type="file" 
+                accept="image/*" 
+                className="hidden" 
+                id="thumb-upload"
+                onChange={e => setThumbFile(e.target.files?.[0] || null)}
+              />
+              <label htmlFor="thumb-upload" className="cursor-pointer flex flex-col items-center gap-2">
+                {thumbFile ? (
+                  <>
+                    <ImageIcon className="w-10 h-10 text-primary" />
+                    <span className="text-sm font-medium text-center line-clamp-1">{thumbFile.name}</span>
+                  </>
+                ) : (
+                  <>
+                    <UploadIcon className="w-10 h-10 text-muted-foreground" />
+                    <span className="text-sm font-medium">Click to upload thumbnail</span>
+                    <span className="text-xs text-muted-foreground">JPG, PNG or WebP</span>
+                  </>
+                )}
+              </label>
+            </div>
+            {loading && thumbProgress > 0 && (
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span>Uploading thumbnail...</span>
+                  <span>{Math.round(thumbProgress)}%</span>
+                </div>
+                <progress value={thumbProgress} max="100" className="w-full h-1 accent-primary" />
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -191,7 +354,12 @@ export default function Upload() {
           </div>
 
           <Button type="submit" className="w-full h-12 text-lg" disabled={loading}>
-            {loading ? "Uploading..." : "Publish Video"}
+            {loading ? (
+              <span className="flex items-center gap-2">
+                <UploadIcon className="w-5 h-5 animate-bounce" />
+                Publishing...
+              </span>
+            ) : "Publish Video"}
           </Button>
         </div>
       </form>
