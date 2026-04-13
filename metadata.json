@@ -1,0 +1,5 @@
+{
+  "name": "HG3 Official Video Streaming App",
+  "description": "A high-performance video streaming platform with Google authentication, AI-powered recommendations, and instant community moderation.",
+  "requestFramePermissions": []
+}

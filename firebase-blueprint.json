@@ -1,0 +1,90 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Information about a user or artist",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "bio": { "type": "string" },
+        "artistName": { "type": "string" },
+        "isArtist": { "type": "boolean" },
+        "createdAt": { "type": "number" },
+        "isRemoved": { "type": "boolean" }
+      },
+      "required": ["uid", "displayName", "email", "isArtist", "createdAt"]
+    },
+    "Video": {
+      "title": "Video",
+      "description": "Metadata for a video upload",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "thumbnailUrl": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorPhoto": { "type": "string" },
+        "views": { "type": "number" },
+        "likes": { "type": "array", "items": { "type": "string" } },
+        "dislikes": { "type": "array", "items": { "type": "string" } },
+        "category": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "isRemoved": { "type": "boolean" },
+        "tags": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["title", "videoUrl", "authorId", "category", "createdAt", "isRemoved"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "User comment on a video",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "videoId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userPhoto": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["videoId", "userId", "text", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User report for content violation",
+      "type": "object",
+      "properties": {
+        "targetId": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["video", "profile"] },
+        "reporterId": { "type": "string" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["targetId", "targetType", "reporterId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profiles and artist information"
+    },
+    "/videos/{videoId}": {
+      "schema": "Video",
+      "description": "Video metadata and engagement stats"
+    },
+    "/comments/{commentId}": {
+      "schema": "Comment",
+      "description": "Comments on videos"
+    },
+    "/reports/{reportId}": {
+      "schema": "Report",
+      "description": "Content violation reports"
+    }
+  }
+}
