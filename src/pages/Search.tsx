@@ -1,4 +1,3 @@
-import React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useVideos, useArtists } from '../hooks/useFirestore';
 import { VideoCard } from '../components/video/VideoCard';

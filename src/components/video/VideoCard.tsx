@@ -1,4 +1,3 @@
-import React from 'react';
 import { Link } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
 import { MoreVertical, Flag } from 'lucide-react';
@@ -18,7 +17,7 @@ interface VideoCardProps {
   video: Video;
 }
 
-export const VideoCard: React.FC<VideoCardProps> = ({ video }) => {
+export const VideoCard = ({ video }: VideoCardProps) => {
   const { user } = useAuth();
 
   const handleReport = async () => {

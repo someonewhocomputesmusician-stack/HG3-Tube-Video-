@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -16,7 +16,15 @@ import {
   DropdownMenu, 
   DropdownMenuContent, 
   DropdownMenuItem, 
-  DropdownMenuTrigger 
+  DropdownMenuTrigger,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuCheckboxItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
+  DropdownMenuLabel
 } from '../components/ui/dropdown-menu';
 import { markNotInterested, blockArtist } from '../hooks/useFirestore';
 import { cn } from '../lib/utils';
@@ -37,6 +45,9 @@ export default function Watch() {
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [quality, setQuality] = useState('Auto');
+  const [captionsEnabled, setCaptionsEnabled] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const controlsTimeoutRef = useRef<any>(null);
 
@@ -156,6 +167,24 @@ export default function Watch() {
     }
   };
 
+  const handlePlaybackSpeedChange = (value: string) => {
+    const speed = parseFloat(value);
+    if (videoRef.current) {
+      videoRef.current.playbackRate = speed;
+      setPlaybackSpeed(speed);
+    }
+  };
+
+  const handleQualityChange = (value: string) => {
+    setQuality(value);
+    toast.info(`Quality changed to ${value}`);
+  };
+
+  const toggleCaptions = (checked: boolean) => {
+    setCaptionsEnabled(checked);
+    toast.info(`Captions ${checked ? 'enabled' : 'disabled'}`);
+  };
+
   const formatTime = (time: number) => {
     const minutes = Math.floor(time / 60);
     const seconds = Math.floor(time % 60);
@@ -250,9 +279,59 @@ export default function Watch() {
               </div>
 
               <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" className="text-white hover:bg-white/20">
-                  <Settings className="w-5 h-5" />
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className="text-white hover:bg-white/20">
+                      <Settings className="w-5 h-5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-56">
+                    <DropdownMenuLabel>Video Settings</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>
+                        <span>Playback Speed</span>
+                        <span className="ml-auto text-xs text-muted-foreground">{playbackSpeed}x</span>
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent>
+                        <DropdownMenuRadioGroup value={playbackSpeed.toString()} onValueChange={handlePlaybackSpeedChange}>
+                          {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((speed) => (
+                            <DropdownMenuRadioItem key={speed} value={speed.toString()}>
+                              {speed === 1 ? 'Normal' : `${speed}x`}
+                            </DropdownMenuRadioItem>
+                          ))}
+                        </DropdownMenuRadioGroup>
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>
+                        <span>Quality</span>
+                        <span className="ml-auto text-xs text-muted-foreground">{quality}</span>
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent>
+                        <DropdownMenuRadioGroup value={quality} onValueChange={handleQualityChange}>
+                          {['Auto', '1080p', '720p', '480p', '360p', '144p'].map((q) => (
+                            <DropdownMenuRadioItem key={q} value={q}>
+                              {q}
+                            </DropdownMenuRadioItem>
+                          ))}
+                        </DropdownMenuRadioGroup>
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+
+                    <DropdownMenuSeparator />
+                    
+                    <DropdownMenuCheckboxItem
+                      checked={captionsEnabled}
+                      onCheckedChange={toggleCaptions}
+                    >
+                      Captions / Subtitles
+                    </DropdownMenuCheckboxItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
                 <Button variant="ghost" size="icon" onClick={toggleFullscreen} className="text-white hover:bg-white/20">
                   <Maximize className="w-5 h-5" />
                 </Button>

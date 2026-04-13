@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState, ChangeEvent, FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { CATEGORIES, DISTRIBUTION_PLATFORMS } from '../types';
@@ -65,7 +65,7 @@ export default function Upload() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!videoFile || !thumbFile) {
       return toast.error("Please select both a video and a thumbnail file");

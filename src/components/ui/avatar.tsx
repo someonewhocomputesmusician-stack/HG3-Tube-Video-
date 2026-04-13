@@ -1,6 +1,5 @@
 "use client"
 
-import React from "react"
 import { Avatar as AvatarPrimitive } from "@base-ui/react/avatar"
 
 import { cn } from "@/lib/utils"
@@ -54,7 +53,7 @@ function AvatarFallback({
   )
 }
 
-function AvatarBadge({ className, ...props }: React.ComponentProps<"span">) {
+function AvatarBadge({ className, ...props }: import("react").ComponentProps<"span">) {
   return (
     <span
       data-slot="avatar-badge"
@@ -70,7 +69,7 @@ function AvatarBadge({ className, ...props }: React.ComponentProps<"span">) {
   )
 }
 
-function AvatarGroup({ className, ...props }: React.ComponentProps<"div">) {
+function AvatarGroup({ className, ...props }: import("react").ComponentProps<"div">) {
   return (
     <div
       data-slot="avatar-group"
@@ -86,7 +85,7 @@ function AvatarGroup({ className, ...props }: React.ComponentProps<"div">) {
 function AvatarGroupCount({
   className,
   ...props
-}: React.ComponentProps<"div">) {
+}: import("react").ComponentProps<"div">) {
   return (
     <div
       data-slot="avatar-group-count"

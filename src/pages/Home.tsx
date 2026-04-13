@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useVideos } from '../hooks/useFirestore';
 import { VideoCard } from '../components/video/VideoCard';
 import { CATEGORIES } from '../types';
